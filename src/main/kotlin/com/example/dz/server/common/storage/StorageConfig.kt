@@ -23,6 +23,7 @@ class StorageConfig(private val properties: StorageProperties) : WebMvcConfigure
     @Bean
     fun imageStorage(): ImageStorage = when (properties.type) {
         StorageType.LOCAL -> LocalImageStorage(localDirectory, properties.publicBaseUrl.trimEnd('/'))
+        StorageType.S3 -> S3ImageStorage.create(properties.s3, properties.publicBaseUrl)
         StorageType.NONE -> UnavailableImageStorage
     }
 

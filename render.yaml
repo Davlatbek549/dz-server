@@ -48,3 +48,24 @@ services:
         sync: false
       - key: DZ_DB_PASSWORD
         sync: false
+
+      # Profile photos and banners, in a Cloudflare R2 bucket. All entered in the
+      # dashboard. Uploads stay off until DZ_STORAGE_TYPE is `s3`, so set the
+      # other five first: with the type set and any of them missing, startup
+      # fails and Render keeps the previous deploy running.
+      - key: DZ_STORAGE_TYPE
+        sync: false
+      # The bucket's public https address (its r2.dev URL or a custom domain),
+      # which is what the app loads pictures from.
+      - key: DZ_STORAGE_PUBLIC_URL
+        sync: false
+      # https://<account id>.r2.cloudflarestorage.com
+      - key: DZ_S3_ENDPOINT
+        sync: false
+      - key: DZ_S3_BUCKET
+        sync: false
+      # From an R2 API token with Object Read & Write on this bucket only.
+      - key: DZ_S3_ACCESS_KEY_ID
+        sync: false
+      - key: DZ_S3_SECRET_ACCESS_KEY
+        sync: false

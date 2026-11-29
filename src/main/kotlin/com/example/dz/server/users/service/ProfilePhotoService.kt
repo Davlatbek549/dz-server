@@ -1,6 +1,7 @@
 package com.example.dz.server.users.service
 
 import com.example.dz.server.common.storage.ImageStorage
+import com.example.dz.server.common.storage.StorageUnavailableException
 import com.example.dz.server.users.dto.ProfileCounts
 import com.example.dz.server.users.dto.ProfileResponse
 import com.example.dz.server.users.entity.User
@@ -10,6 +11,7 @@ import com.example.dz.server.users.exception.UserNotFoundException
 import com.example.dz.server.users.mapper.toProfileResponse
 import com.example.dz.server.users.repository.UserRepository
 import java.util.UUID
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -30,13 +32,20 @@ class ProfilePhotoService(
     transactionManager: PlatformTransactionManager,
 ) {
     private val transaction = TransactionTemplate(transactionManager)
+    private val log = LoggerFactory.getLogger(javaClass)
 
     fun upload(userId: UUID, kind: ProfileImageKind, bytes: ByteArray): ProfileResponse {
         if (!storage.acceptsUploads) {
             throw ProfileException(ProfileErrorCode.PhotosUnavailable, "Photos can't be added right now")
         }
         val jpeg = processor.process(kind, bytes)
-        val url = storage.put("${kind.folder}/${UUID.randomUUID()}.jpg", jpeg, "image/jpeg")
+        val url = try {
+            storage.put("${kind.folder}/${UUID.randomUUID()}.jpg", jpeg, "image/jpeg")
+        } catch (failure: StorageUnavailableException) {
+            // The same answer as storage being switched off: the app already says "try again later".
+            log.warn("Could not store a new {}", kind, failure)
+            throw ProfileException(ProfileErrorCode.PhotosUnavailable, "Photos can't be added right now")
+        }
         val change = try {
             transaction.execute { replace(userId, kind, url) }!!
         } catch (failure: RuntimeException) {

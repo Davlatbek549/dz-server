@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.multipart.MultipartException
 import org.springframework.web.multipart.support.MissingServletRequestPartException
+import org.springframework.web.servlet.resource.NoResourceFoundException
 
 /**
  * Error body returned by every failing endpoint.
@@ -170,6 +171,16 @@ class ApiExceptionHandler {
             .status(HttpStatus.NOT_FOUND)
             .body(ApiError(code = CODE_FRIEND_NOT_FOUND, message = "Not friends with this user"))
 
+    /**
+     * A public address with nothing behind it, such as `/files/...` for a photo that was removed or
+     * on a server that keeps no files. Without this the catch-all below would call it a 500.
+     */
+    @ExceptionHandler(NoResourceFoundException::class)
+    fun handleNoResource(): ResponseEntity<ApiError> =
+        ResponseEntity
+            .status(HttpStatus.NOT_FOUND)
+            .body(ApiError(code = CODE_NOT_FOUND, message = "Not found"))
+
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(exception: Exception): ResponseEntity<ApiError> {
         // Logged in full, but never echoed back — stack traces and SQL in a
@@ -188,5 +199,6 @@ class ApiExceptionHandler {
         const val CODE_NOTIFICATION_NOT_FOUND = "NotificationNotFound"
         const val CODE_FRIEND_REQUEST_NOT_FOUND = "FriendRequestNotFound"
         const val CODE_FRIEND_NOT_FOUND = "FriendNotFound"
+        const val CODE_NOT_FOUND = "NotFound"
     }
 }

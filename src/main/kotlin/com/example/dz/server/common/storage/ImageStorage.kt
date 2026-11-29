@@ -15,7 +15,11 @@ interface ImageStorage {
     /** False where uploads are switched off; callers refuse the upload before doing any work. */
     val acceptsUploads: Boolean
 
-    /** Stores [bytes] under [key] and returns the public address to fetch them from. */
+    /**
+     * Stores [bytes] under [key] and returns the public address to fetch them from.
+     *
+     * @throws StorageUnavailableException when the store cannot be reached or refuses the file.
+     */
     fun put(key: String, bytes: ByteArray, contentType: String): String
 
     /**
@@ -25,6 +29,9 @@ interface ImageStorage {
      */
     fun deleteQuietly(url: String)
 }
+
+/** The store is set up but could not take the file just now, so the upload is worth retrying later. */
+class StorageUnavailableException(message: String, cause: Throwable) : RuntimeException(message, cause)
 
 /** Files in a folder on this machine, served by this server. For development. */
 class LocalImageStorage(

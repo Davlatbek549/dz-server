@@ -29,12 +29,22 @@ spring:
 dz:
   storage:
     # Where uploaded profile photos and banners are kept. `local` is a folder this server serves at
-    # /files; `none` refuses uploads. The prod profile below defaults to `none`.
+    # /files; `s3` is an S3-compatible bucket (Cloudflare R2 in production); `none` refuses
+    # uploads. The prod profile below defaults to `none`.
     type: ${DZ_STORAGE_TYPE:local}
     local-directory: ${DZ_STORAGE_DIR:data/uploads}
     # The address the app fetches files from. An Android emulator reaches this machine as
-    # 10.0.2.2, so set http://10.0.2.2:8080/files when testing from one.
+    # 10.0.2.2, so set http://10.0.2.2:8080/files when testing from one. For `s3` it is the
+    # bucket's public https address, and startup fails without one.
     public-base-url: ${DZ_STORAGE_PUBLIC_URL:http://localhost:8080/files}
+    # Only read when type is `s3`, and then all four of the blank ones are required.
+    s3:
+      # https://<account id>.r2.cloudflarestorage.com — the API address, not the public one.
+      endpoint: ${DZ_S3_ENDPOINT:}
+      bucket: ${DZ_S3_BUCKET:}
+      region: ${DZ_S3_REGION:auto}
+      access-key-id: ${DZ_S3_ACCESS_KEY_ID:}
+      secret-access-key: ${DZ_S3_SECRET_ACCESS_KEY:}
 
   oauth:
     google:

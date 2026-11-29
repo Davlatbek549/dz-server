@@ -64,7 +64,7 @@ It listens on <http://localhost:8080>.
 | `DELETE /api/v1/users/me/avatar` | bearer | Remove the profile photo |
 | `PUT /api/v1/users/me/banner` | bearer | Upload the banner (multipart part `image`, 3:1) |
 | `DELETE /api/v1/users/me/banner` | bearer | Remove the banner |
-| `GET /files/**` | public | Stored photos, when storage is `local` |
+| `GET /files/**` | public | Stored photos, when storage is `local`; 404 `NotFound` otherwise |
 | `GET /api/v1/library/books` | bearer | The caller's library, newest first |
 | `GET /api/v1/library/books/continue-reading` | bearer | Most recent part-read book, or `204` |
 | `GET /api/v1/library/books/{bookId}` | bearer | One book from the caller's library |
@@ -128,6 +128,11 @@ falls back to local development defaults:
 | `DZ_STORAGE_TYPE` | `local` (`none` under the `prod` profile) |
 | `DZ_STORAGE_DIR` | `data/uploads` (git-ignored) |
 | `DZ_STORAGE_PUBLIC_URL` | `http://localhost:8080/files`; use `http://10.0.2.2:8080/files` for the Android emulator |
+| `DZ_S3_ENDPOINT` | empty; required when `DZ_STORAGE_TYPE` is `s3` |
+| `DZ_S3_BUCKET` | empty; required when `DZ_STORAGE_TYPE` is `s3` |
+| `DZ_S3_REGION` | `auto`, which is what R2 expects |
+| `DZ_S3_ACCESS_KEY_ID` | empty; required when `DZ_STORAGE_TYPE` is `s3` |
+| `DZ_S3_SECRET_ACCESS_KEY` | empty; required when `DZ_STORAGE_TYPE` is `s3` |
 
 `DZ_JWT_SECRET` signs every access token — anyone holding it can mint a token for any account. It
 must be at least 32 bytes, and production must override the default.
@@ -225,6 +230,21 @@ it replaces is deleted once the new address is saved. Deleting the account delet
 Storage is chosen by `DZ_STORAGE_TYPE`. `local` keeps files in a folder this server serves at
 `/files/`, which suits development. Render wipes its disk on every deploy, so `prod` defaults to
 `none`, which answers uploads with `PhotosUnavailable` (503) until real storage is configured.
+
+`s3` keeps them in an S3-compatible bucket; production uses Cloudflare R2. The app loads pictures
+straight from the bucket's public address (`DZ_STORAGE_PUBLIC_URL`, its `r2.dev` URL or a custom
+domain), never through this server. To switch it on:
+
+1. Create the bucket in R2 and allow public access (or connect a custom domain).
+2. Create an R2 API token with **Object Read & Write** on that bucket only.
+3. In Render, set `DZ_STORAGE_PUBLIC_URL` (https), `DZ_S3_ENDPOINT`
+   (`https://<account id>.r2.cloudflarestorage.com`), `DZ_S3_BUCKET`, `DZ_S3_ACCESS_KEY_ID` and
+   `DZ_S3_SECRET_ACCESS_KEY`, then `DZ_STORAGE_TYPE=s3` last.
+
+With the type set and any setting missing, or a public address that is not https, startup fails
+naming what is wrong, and Render keeps the previous deploy serving. A bucket that cannot be reached
+during an upload answers `PhotosUnavailable` (503), the same as storage being off, so the app's
+"try again later" covers both.
 
 The counts on the profile (`booksRead`, `friendsCount`, `collectionsCount`) report `0` for now.
 They belong to the library, friends and collections modules and will be derived from those tables
