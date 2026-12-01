@@ -4,6 +4,7 @@ import com.example.dz.server.users.entity.Gender
 import com.example.dz.server.users.entity.ProfileVisibility
 import com.example.dz.server.users.entity.SpecialityKind
 import jakarta.validation.Valid
+import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -147,3 +148,27 @@ enum class UsernameUnavailableReason { Taken, Invalid }
 /** 3–30 letters, digits, dots and underscores. Upper case is accepted and stored lower. */
 const val USERNAME_PATTERN = "^[A-Za-z0-9._]{3,30}$"
 const val USERNAME_RULE = "Use 3–30 letters, numbers, . or _"
+
+/**
+ * Starts moving the account to [newEmail]: a code is mailed there, and nothing changes until it
+ * comes back through [ConfirmEmailChangeRequest].
+ *
+ * [currentPassword] is required when the account has a password, so a session left open on
+ * someone else's phone is not enough to take the account somewhere new. An account made through
+ * Google has no password to give, and still signs in through its linked Google identity whatever
+ * its email says.
+ */
+data class StartEmailChangeRequest(
+    @field:NotBlank(message = "Enter your new email")
+    @field:Email(message = "Enter a valid email address")
+    @field:Size(max = 254, message = "Email is too long")
+    val newEmail: String,
+
+    val currentPassword: String? = null,
+)
+
+/** The code mailed to the new address. */
+data class ConfirmEmailChangeRequest(
+    @field:NotBlank(message = "Enter the code")
+    val code: String,
+)

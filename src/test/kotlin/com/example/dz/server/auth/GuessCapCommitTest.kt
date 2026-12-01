@@ -13,6 +13,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import org.springframework.core.task.SyncTaskExecutor
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.post
@@ -53,14 +54,17 @@ class GuessCapCommitTest {
         created.forEach { email -> users.findByEmailIgnoringCase(email).ifPresent(users::delete) }
     }
 
+    private var lastToken = ""
+
     private fun newAccount(): Pair<String, String> {
         val email = "cap-${UUID.randomUUID()}@example.com"
         created += email
         mailer.clear()
-        mockMvc.post("/api/v1/auth/signup") {
+        val body = mockMvc.post("/api/v1/auth/signup") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"name":"Ada Lovelace","email":"$email","password":"correct-horse-battery"}"""
-        }.andExpect { status { isCreated() } }
+        }.andExpect { status { isCreated() } }.andReturn().response.contentAsString
+        lastToken = Regex("\"token\":\"([^\"]+)\"").find(body)!!.groupValues[1]
         return email to mailer.lastCode()
     }
 
@@ -105,5 +109,39 @@ class GuessCapCommitTest {
             contentType = MediaType.APPLICATION_JSON
             content = """{"email":"$email","code":"$code","newPassword":"a-different-long-one"}"""
         }.andExpect { status { isTooManyRequests() } }
+    }
+
+    @Test
+    fun `wrong email-change guesses are counted even though each one is refused`() {
+        val (email, _) = newAccount()
+        val token = lastToken
+        val newEmail = "cap-${UUID.randomUUID()}@example.com"
+        created += newEmail
+        mailer.clear()
+        mockMvc.post("/api/v1/users/me/email/change") {
+            contentType = MediaType.APPLICATION_JSON
+            header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+            content = """{"newEmail":"$newEmail","currentPassword":"correct-horse-battery"}"""
+        }.andExpect { status { isNoContent() } }
+        val code = mailer.lastCode()
+
+        repeat(5) {
+            mockMvc.post("/api/v1/users/me/email/change/confirm") {
+                contentType = MediaType.APPLICATION_JSON
+                header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+                content = """{"code":"${wrongFor(code)}"}"""
+            }.andExpect { status { isBadRequest() } }
+        }
+
+        mockMvc.post("/api/v1/users/me/email/change/confirm") {
+            contentType = MediaType.APPLICATION_JSON
+            header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+            content = """{"code":"$code"}"""
+        }.andExpect {
+            status { isTooManyRequests() }
+            jsonPath("$.code") { value("TooManyAttempts") }
+        }
+        // Still on the old address.
+        kotlin.test.assertTrue(users.findByEmailIgnoringCase(email).isPresent)
     }
 }

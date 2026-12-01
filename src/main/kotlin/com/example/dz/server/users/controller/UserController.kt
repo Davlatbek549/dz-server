@@ -1,8 +1,11 @@
 package com.example.dz.server.users.controller
 
+import com.example.dz.server.users.dto.ConfirmEmailChangeRequest
 import com.example.dz.server.users.dto.ProfileResponse
+import com.example.dz.server.users.dto.StartEmailChangeRequest
 import com.example.dz.server.users.dto.UpdateProfileRequest
 import com.example.dz.server.users.dto.UsernameAvailabilityResponse
+import com.example.dz.server.users.service.EmailChangeService
 import com.example.dz.server.users.service.UserService
 import jakarta.validation.Valid
 import java.util.UUID
@@ -10,6 +13,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -28,7 +32,10 @@ import org.springframework.web.bind.annotation.RestController
  */
 @RestController
 @RequestMapping("/api/v1/users")
-class UserController(private val userService: UserService) {
+class UserController(
+    private val userService: UserService,
+    private val emailChangeService: EmailChangeService,
+) {
 
     @GetMapping("/me")
     fun profile(@AuthenticationPrincipal userId: UUID): ProfileResponse =
@@ -50,6 +57,27 @@ class UserController(private val userService: UserService) {
         @AuthenticationPrincipal userId: UUID,
         @RequestParam username: String,
     ): UsernameAvailabilityResponse = userService.checkUsername(userId, username)
+
+    /**
+     * Mails a code to the address the caller wants to move to. Nothing changes until it comes back
+     * through [confirmEmailChange]; asking again (after the cooldown) replaces the earlier code,
+     * for the same address or a different one.
+     */
+    @PostMapping("/me/email/change")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun startEmailChange(
+        @AuthenticationPrincipal userId: UUID,
+        @Valid @RequestBody request: StartEmailChangeRequest,
+    ) {
+        emailChangeService.start(userId, request)
+    }
+
+    /** Spends the code and moves the account to the new address. Answers with the updated profile. */
+    @PostMapping("/me/email/change/confirm")
+    fun confirmEmailChange(
+        @AuthenticationPrincipal userId: UUID,
+        @Valid @RequestBody request: ConfirmEmailChangeRequest,
+    ): ProfileResponse = emailChangeService.confirm(userId, request.code)
 
     /**
      * Deletes the caller's account and everything it owns, for good.
