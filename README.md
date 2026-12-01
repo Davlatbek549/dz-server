@@ -60,6 +60,8 @@ It listens on <http://localhost:8080>.
 | `GET /api/v1/users/me` | bearer | The caller's profile |
 | `PUT /api/v1/users/me` | bearer | Replace the caller's editable profile |
 | `DELETE /api/v1/users/me` | bearer | Delete the account and everything it owns (allowed while unverified) |
+| `POST /api/v1/users/me/email/change` | bearer | Mail a code to a new address (`newEmail`, `currentPassword`; allowed while unverified) |
+| `POST /api/v1/users/me/email/change/confirm` | bearer | Spend that code and move the account to the new address (allowed while unverified) |
 | `PUT /api/v1/users/me/avatar` | bearer | Upload the profile photo (multipart part `image`, square) |
 | `DELETE /api/v1/users/me/avatar` | bearer | Remove the profile photo |
 | `PUT /api/v1/users/me/banner` | bearer | Upload the banner (multipart part `image`, 3:1) |
@@ -166,9 +168,10 @@ Sign-up issues a session before the address is proven, so the app can hold one w
 reads their mail. That session is not a way past verifying: `EmailVerifiedFilter` refuses every
 authenticated request from an unverified account with `EmailNotVerified` (403).
 
-Four paths stay open to it — `/auth/verify`, `/auth/verify/resend`, `/auth/refresh`, `/auth/logout`
-and `/auth/me` — because locking those would leave the reader stuck behind the gate with no way
-through it.
+Some paths stay open to it — `/auth/verify`, `/auth/verify/resend`, `/auth/refresh`, `/auth/logout`,
+`/auth/me`, deleting the account, and changing its email — because locking those would leave the
+reader stuck behind the gate with no way through it. An address mistyped at sign-up can never be
+verified; moving the account to the right one proves that mailbox instead.
 
 The check is a lookup per gated request rather than a claim in the access token. A claim costs
 nothing per request but goes stale for the token's lifetime, so somebody who had just verified
@@ -200,10 +203,29 @@ modules should follow the same rule.
 
 `PUT /users/me` replaces the editable profile, so a field omitted from the body is cleared (the
 photo and banner are separate, below). Email
-and password are not part of it: changing an address needs a verification flow and changing a
-password needs the old one, so both get their own endpoints later. Unknown fields in the body are
+and password are not part of it: changing an address needs a verification flow (below) and
+changing a password needs the old one, so a password change gets its own endpoint later. Unknown fields in the body are
 ignored rather than applied — there is a test asserting that `email`, `passwordHash` and `enabled`
 cannot be smuggled in this way.
+
+### Changing the email
+
+Two steps. `POST /users/me/email/change` with `{newEmail, currentPassword}` mails a six-digit code
+to the **new** address and changes nothing else; `POST /users/me/email/change/confirm` with
+`{code}` spends it, moves the account there, marks it verified, and answers with the profile. The
+old address then gets a notice naming the new one, so a change the owner did not make is noticed.
+
+- `currentPassword` is required when the account has a password, so an open session alone cannot
+  move the account. An account made through Google has none and is not asked; it still signs in
+  through its linked Google identity whatever its email says.
+- The code is the same kind as the confirmation and reset codes (V12 keeps the new address with
+  it): 15 minutes, five guesses, one use, one live at a time, 60 s between sends. Asking again,
+  for the same or a different address, retires the earlier code.
+- Refusals use profile codes rather than auth ones: `SameEmail` 400, `EmailTaken` 409,
+  `WrongPassword` 403, `WrongCode` 400, `TooManyAttempts` 429. Never 401 — the app answers a 401 by
+  refreshing its session and resending, which would spend another guess.
+- Sessions are kept; tokens name the account by id. Any password reset code still waiting in the
+  old mailbox is retired.
 
 ### Profile photo and banner
 

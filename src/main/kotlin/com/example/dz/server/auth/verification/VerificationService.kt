@@ -15,12 +15,16 @@ import org.springframework.transaction.annotation.Transactional
 /**
  * Issues and checks the codes that prove someone reads a mailbox.
  *
- * Both flows that need one — confirming an address, resetting a password —
- * share this, because the rules that make a six-digit secret safe are the same
- * either way: short life, capped guesses, one use, and one live code at a time.
+ * Every flow that needs one — confirming an address, resetting a password,
+ * moving an account to a new address — shares this, because the rules that
+ * make a six-digit secret safe are the same every time: short life, capped
+ * guesses, one use, and one live code at a time.
  */
 @Service
-@Transactional
+// A refused guess must still be counted, and the refusal is an exception: by default that would
+// roll back the very `attempts += 1` that enforces the cap, leaving guessing unlimited. Callers
+// that wrap [consume] in their own transaction need the same rule, or theirs rolls it back instead.
+@Transactional(noRollbackFor = [AuthException::class])
 class VerificationService(
     private val codes: VerificationCodeRepository,
     private val users: UserRepository,
@@ -35,8 +39,14 @@ class VerificationService(
      *
      * Called from sign-up, so a failure to send must not undo the account:
      * see [issueAndSend]'s caller for where the transaction boundary sits.
+     *
+     * [newEmail] is only for [VerificationPurpose.ChangeEmail]: the code is kept with
+     * that address and mailed there, because owning it is what the code proves.
      */
-    fun issueAndSend(user: User, purpose: VerificationPurpose) {
+    fun issueAndSend(user: User, purpose: VerificationPurpose, newEmail: String? = null) {
+        require((purpose == VerificationPurpose.ChangeEmail) == (newEmail != null)) {
+            "A new address goes with ChangeEmail codes and nothing else"
+        }
         val userId = user.requireId()
         val now = Instant.now()
 
@@ -56,13 +66,14 @@ class VerificationService(
                 codeHash = hasher.hash(code),
                 purpose = purpose,
                 expiresAt = now.plus(properties.ttl),
+                newEmail = newEmail,
             )
         )
         // Handed off rather than awaited: the row is committed either way, so
         // sign-up has no reason to wait on someone else's API. Failures are the
         // dispatcher's to log — see [MailDispatcher].
         mail.dispatch(
-            to = user.email,
+            to = newEmail ?: user.email,
             subject = subjectFor(purpose),
             html = htmlFor(purpose, user.name, code),
             text = textFor(purpose, code),
@@ -142,6 +153,7 @@ class VerificationService(
     private fun subjectFor(purpose: VerificationPurpose) = when (purpose) {
         VerificationPurpose.VerifyEmail -> "Confirm your email"
         VerificationPurpose.ResetPassword -> "Reset your password"
+        VerificationPurpose.ChangeEmail -> "Confirm your new email"
     }
 
     private fun textFor(purpose: VerificationPurpose, code: String): String {
@@ -152,6 +164,9 @@ class VerificationService(
             VerificationPurpose.ResetPassword ->
                 "Your dz password reset code is $code. It expires in $minutes minutes. " +
                     "If you did not ask for this, you can ignore this email."
+            VerificationPurpose.ChangeEmail ->
+                "Your dz code to switch your account to this email is $code. It expires in $minutes minutes. " +
+                    "If you did not ask for this, you can ignore this email."
         }
     }
 
@@ -160,6 +175,8 @@ class VerificationService(
         val lead = when (purpose) {
             VerificationPurpose.VerifyEmail -> "Confirm your email to finish setting up dz."
             VerificationPurpose.ResetPassword -> "Use this code to set a new password."
+            VerificationPurpose.ChangeEmail ->
+                "Use this code to move your dz account to this email. If you did not ask for this, ignore it."
         }
         return """
             <div style="font-family:system-ui,sans-serif;color:#201e1d;background:#f5ead8;padding:32px">

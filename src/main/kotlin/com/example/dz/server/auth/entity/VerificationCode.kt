@@ -19,6 +19,9 @@ import java.util.UUID
 enum class VerificationPurpose {
     VerifyEmail,
     ResetPassword,
+
+    /** Moves the account to [VerificationCode.newEmail]; mailed to that address, not the current one. */
+    ChangeEmail,
 }
 
 @Entity
@@ -45,6 +48,10 @@ class VerificationCode(
 
     @Column(name = "consumed_at")
     var consumedAt: Instant? = null,
+
+    /** The address a [VerificationPurpose.ChangeEmail] code would move the account to (V12). */
+    @Column(name = "new_email")
+    var newEmail: String? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

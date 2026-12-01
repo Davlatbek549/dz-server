@@ -30,6 +30,25 @@ enum class ProfileErrorCode(val status: HttpStatus) {
 
     /** This server has nowhere to keep photos (no storage configured). */
     PhotosUnavailable(HttpStatus.SERVICE_UNAVAILABLE),
+
+    /** Asked to change the email to the one the account already has. */
+    SameEmail(HttpStatus.BAD_REQUEST),
+
+    /** Another account already signs in with that email (compared case-insensitively). */
+    EmailTaken(HttpStatus.CONFLICT),
+
+    /**
+     * The current password given to authorise an email change is wrong or missing. 403 rather than
+     * 401: the session is fine, and the app answers a 401 by refreshing the token and sending the
+     * same request again — which here would spend a second guess on the reader's behalf.
+     */
+    WrongPassword(HttpStatus.FORBIDDEN),
+
+    /** The email-change code is wrong, expired, already used, or there is no change waiting. */
+    WrongCode(HttpStatus.BAD_REQUEST),
+
+    /** Too many wrong codes, or another code was asked for too soon. Try again later. */
+    TooManyAttempts(HttpStatus.TOO_MANY_REQUESTS),
 }
 
 /**

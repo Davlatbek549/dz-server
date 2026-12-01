@@ -58,8 +58,8 @@ class EmailVerifiedFilter(
     }
 
     /**
-     * What an unverified session may still do: finish verifying, keep its session alive, read who
-     * it is, and sign out. Locking these would leave the reader unable to escape the gate.
+     * What an unverified session may still do: finish verifying (or fix the address it has to
+     * verify), keep its session alive, read who it is, and sign out. Locking these would leave the reader unable to escape the gate.
      */
     private fun HttpServletRequest.isExempt(): Boolean =
         EXEMPT_PATHS.any { requestURI == it } ||
@@ -76,6 +76,10 @@ class EmailVerifiedFilter(
             // an unverified one must not be what stops someone recovering their password.
             "/api/v1/auth/password/forgot",
             "/api/v1/auth/password/reset",
+            // An address mistyped at sign-up can never be verified. Moving the account to the
+            // right one proves that mailbox instead, so it is a way out of the gate, not around it.
+            "/api/v1/users/me/email/change",
+            "/api/v1/users/me/email/change/confirm",
         )
 
         /**

@@ -15,6 +15,7 @@ fun User.toProfileResponse(counts: ProfileCounts) = ProfileResponse(
         username = username,
         avatarUrl = avatarUrl,
         bannerUrl = bannerUrl,
+        hasPassword = passwordHash != null,
     ),
     bio = bio,
     phoneNumber = phoneNumber,

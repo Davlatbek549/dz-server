@@ -99,7 +99,11 @@ class AuthService(
      * An unverified address stays unverified. Spending this code does prove the mailbox is read,
      * but treating it as verification too would put that decision in a second place; the reader
      * signs in afterwards and the usual gate sends them to finish.
+     *
+     * A wrong code is refused with an [AuthException], which must not roll back the guess
+     * [VerificationService.consume] just counted. Nothing else is written before the code is spent.
      */
+    @Transactional(noRollbackFor = [AuthException::class])
     fun resetPassword(request: ResetPasswordRequest) {
         // Same refusal as a wrong code, so a reset cannot be used to learn which
         // addresses have accounts.
