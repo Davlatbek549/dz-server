@@ -40,6 +40,11 @@ data class ProfileUser(
     val username: String?,
     val avatarUrl: String?,
     val bannerUrl: String?,
+    /**
+     * False for an account made through Google that never set one. The app asks for the current
+     * password before an email change only when there is one to ask for.
+     */
+    val hasPassword: Boolean,
 )
 
 /** Every part is optional; a response carries `null` rather than an empty address. */

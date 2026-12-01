@@ -127,6 +127,7 @@ class EmailChangeTest {
             status { isOk() }
             jsonPath("$.user.email") { value(newEmail) }
             jsonPath("$.user.emailVerified") { value(true) }
+            jsonPath("$.user.hasPassword") { value(true) }
         }
 
         login(newEmail).andExpect { status { isOk() } }
@@ -172,6 +173,9 @@ class EmailChangeTest {
     fun `an account with no password, made through Google, is not asked for one`() {
         val account = account()
         users.findByEmailIgnoringCase(account.email).get().passwordHash = null
+        mockMvc.get("/api/v1/users/me") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${account.token}")
+        }.andExpect { jsonPath("$.user.hasPassword") { value(false) } }
         val newEmail = uniqueEmail()
 
         start(account, newEmail, currentPassword = null).andExpect { status { isNoContent() } }
