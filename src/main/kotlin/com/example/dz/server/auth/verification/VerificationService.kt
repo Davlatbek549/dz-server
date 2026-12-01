@@ -20,7 +20,10 @@ import org.springframework.transaction.annotation.Transactional
  * either way: short life, capped guesses, one use, and one live code at a time.
  */
 @Service
-@Transactional
+// A refused guess must still be counted, and the refusal is an exception: by default that would
+// roll back the very `attempts += 1` that enforces the cap, leaving guessing unlimited. Callers
+// that wrap [consume] in their own transaction need the same rule, or theirs rolls it back instead.
+@Transactional(noRollbackFor = [AuthException::class])
 class VerificationService(
     private val codes: VerificationCodeRepository,
     private val users: UserRepository,
