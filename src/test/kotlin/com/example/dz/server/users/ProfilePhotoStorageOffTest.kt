@@ -11,6 +11,7 @@ import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.multipart
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
@@ -40,6 +41,14 @@ class ProfilePhotoStorageOffTest {
         }.andExpect {
             status { isEqualTo(503) }
             jsonPath("$.code") { value("PhotosUnavailable") }
+        }
+    }
+
+    @Test
+    fun `a file address with nothing behind it is not found, not a server error`() {
+        mockMvc.get("/files/avatars/${UUID.randomUUID()}.jpg").andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("NotFound") }
         }
     }
 }

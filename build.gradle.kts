@@ -29,6 +29,14 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
+    // Profile photos in Cloudflare R2, which speaks the S3 API. Only the blocking client is used,
+    // over the JDK's own HTTP stack, so the Netty and Apache clients the SDK pulls in are dropped.
+    implementation(platform("software.amazon.awssdk:bom:2.59.11"))
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
     // Nimbus JWT encoding/decoding, shipped and versioned with Spring Security itself.
     implementation("org.springframework.security:spring-security-oauth2-jose")
     implementation("tools.jackson.module:jackson-module-kotlin")
