@@ -10,6 +10,7 @@ import com.example.dz.server.library.exception.LibraryBookNotFoundException
 import com.example.dz.server.notifications.exception.NotificationNotFoundException
 import com.example.dz.server.users.exception.ProfileErrorCode
 import com.example.dz.server.users.exception.ProfileException
+import com.example.dz.server.users.exception.ProfileNotFoundException
 import com.example.dz.server.users.exception.UserNotFoundException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -101,6 +102,13 @@ class ApiExceptionHandler {
             .status(HttpStatus.BAD_REQUEST)
             .body(ApiError(code = CODE_VALIDATION_FAILED, message = "Request is not valid"))
     }
+
+    /** Missing, deleted and disabled accounts all look the same from outside. */
+    @ExceptionHandler(ProfileNotFoundException::class)
+    fun handleProfileNotFound(): ResponseEntity<ApiError> =
+        ResponseEntity
+            .status(HttpStatus.NOT_FOUND)
+            .body(ApiError(code = CODE_PROFILE_NOT_FOUND, message = "Profile not found"))
 
     @ExceptionHandler(ProfileException::class)
     fun handleProfile(exception: ProfileException): ResponseEntity<ApiError> =
@@ -200,5 +208,6 @@ class ApiExceptionHandler {
         const val CODE_FRIEND_REQUEST_NOT_FOUND = "FriendRequestNotFound"
         const val CODE_FRIEND_NOT_FOUND = "FriendNotFound"
         const val CODE_NOT_FOUND = "NotFound"
+        const val CODE_PROFILE_NOT_FOUND = "ProfileNotFound"
     }
 }

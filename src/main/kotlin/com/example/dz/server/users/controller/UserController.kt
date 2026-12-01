@@ -2,10 +2,12 @@ package com.example.dz.server.users.controller
 
 import com.example.dz.server.users.dto.ConfirmEmailChangeRequest
 import com.example.dz.server.users.dto.ProfileResponse
+import com.example.dz.server.users.dto.PublicProfileResponse
 import com.example.dz.server.users.dto.StartEmailChangeRequest
 import com.example.dz.server.users.dto.UpdateProfileRequest
 import com.example.dz.server.users.dto.UsernameAvailabilityResponse
 import com.example.dz.server.users.service.EmailChangeService
+import com.example.dz.server.users.service.PublicProfileService
 import com.example.dz.server.users.service.UserService
 import jakarta.validation.Valid
 import java.util.UUID
@@ -13,6 +15,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -35,6 +38,7 @@ import org.springframework.web.bind.annotation.RestController
 class UserController(
     private val userService: UserService,
     private val emailChangeService: EmailChangeService,
+    private val publicProfileService: PublicProfileService,
 ) {
 
     @GetMapping("/me")
@@ -78,6 +82,20 @@ class UserController(
         @AuthenticationPrincipal userId: UUID,
         @Valid @RequestBody request: ConfirmEmailChangeRequest,
     ): ProfileResponse = emailChangeService.confirm(userId, request.code)
+
+    /**
+     * Another reader's profile, as much of it as their visibility lets the caller see: everything
+     * for an open profile or a friend, only name, username and photo for a private one otherwise.
+     * See [PublicProfileResponse].
+     *
+     * `/me` and `/username-availability` are literal paths, which Spring ranks above this pattern,
+     * so neither is ever read as an id.
+     */
+    @GetMapping("/{userId}")
+    fun publicProfile(
+        @AuthenticationPrincipal viewerId: UUID,
+        @PathVariable userId: String,
+    ): PublicProfileResponse = publicProfileService.profileOf(viewerId, userId)
 
     /**
      * Deletes the caller's account and everything it owns, for good.
