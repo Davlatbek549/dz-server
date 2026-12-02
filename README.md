@@ -60,6 +60,7 @@ It listens on <http://localhost:8080>.
 | `GET /api/v1/users/me` | bearer | The caller's profile |
 | `PUT /api/v1/users/me` | bearer | Replace the caller's editable profile |
 | `DELETE /api/v1/users/me` | bearer | Delete the account and everything it owns (allowed while unverified) |
+| `GET /api/v1/users/{id}` | bearer | Another reader's profile, as far as its visibility allows (see below) |
 | `POST /api/v1/users/me/email/change` | bearer | Mail a code to a new address (`newEmail`, `currentPassword`; allowed while unverified) |
 | `POST /api/v1/users/me/email/change/confirm` | bearer | Spend that code and move the account to the new address (allowed while unverified) |
 | `PUT /api/v1/users/me/avatar` | bearer | Upload the profile photo (multipart part `image`, square) |
@@ -207,6 +208,23 @@ and password are not part of it: changing an address needs a verification flow (
 changing a password needs the old one, so a password change gets its own endpoint later. Unknown fields in the body are
 ignored rather than applied — there is a test asserting that `email`, `passwordHash` and `enabled`
 cannot be smuggled in this way.
+
+### Other readers' profiles and visibility
+
+`GET /users/{id}` is the one place `profile_visibility` is enforced. An **Open** profile, a
+friend's profile and your own come back in full: name, username, photo, banner, bio, speciality,
+book and friend counts, the current book, and up to 20 shelf books. A **Private** profile seen by
+anyone who is not an accepted friend comes back `restricted: true` with only name, username and
+photo, so the person can still be recognised and sent a request. A pending request, either way
+round, is not enough. `relationship` says how the caller stands (`Self`, `Friend`, `RequestSent`,
+`RequestReceived`, `None`).
+
+Email, phone, address, date of birth and gender are never sent to another reader. A missing,
+malformed or disabled id answers 404 `ProfileNotFound`, all alike.
+
+Everywhere else already keeps more than a name and photo to friends: `/friends` and
+`/friends/{id}` (with the current book) answer only for accepted friends, while suggestions and
+friend requests show a name and photo to anyone.
 
 ### Changing the email
 
