@@ -28,16 +28,18 @@ class RefreshTokenService(
     private val random = SecureRandom()
     private val log = LoggerFactory.getLogger(javaClass)
 
-    fun issue(user: User): String {
+    fun issue(user: User): String = issueToken(user).second
+
+    private fun issueToken(user: User): Pair<RefreshToken, String> {
         val rawToken = generateRawToken()
-        repository.save(
+        val token = repository.save(
             RefreshToken(
                 user = user,
                 tokenHash = hash(rawToken),
                 expiresAt = Instant.now().plus(properties.refreshTokenTtl),
             )
         )
-        return rawToken
+        return token to rawToken
     }
 
     /**
@@ -45,6 +47,15 @@ class RefreshTokenService(
      *
      * Rotating on every use means a stolen refresh token is only good until the
      * real client refreshes next, at which point the stolen copy stops working.
+     *
+     * One exception keeps rotation from signing people out for nothing. If the answer to a
+     * renewal never reaches the client (the app was paused mid-request, or gave up waiting on a
+     * server that was still waking), the client still holds the token this retired, and the
+     * replacement sits unused. So a retired token renews once more when its replacement has
+     * never been used and the rotation was less than [JwtProperties.refreshReuseWindow] ago.
+     * The unused replacement is withdrawn, so only one copy of the session carries on.
+     * Once the replacement has been used, or anything revoked it (logout, password reset),
+     * the retired token is refused as before.
      */
     fun rotate(rawToken: String): Pair<User, String> {
         val stored = repository.findByTokenHash(hash(rawToken)).orElse(null)
@@ -53,7 +64,9 @@ class RefreshTokenService(
             throw AuthException.invalidCredentials()
         }
 
-        if (!stored.isUsable()) {
+        val now = Instant.now()
+        val unusedReplacement = if (stored.isUsable(now)) null else lostAnswerReplacement(stored, now)
+        if (!stored.isUsable(now) && unusedReplacement == null) {
             // A refusal signs the reader out on their device, so the reason is worth having when
             // someone asks why. Ids and times only: the token itself never reaches the log.
             log.warn(
@@ -61,7 +74,7 @@ class RefreshTokenService(
                 stored.user.id,
                 stored.id,
                 stored.createdAt,
-                stored.revokedAt?.let { "was already used or revoked at $it" } ?: "expired at ${stored.expiresAt}",
+                refusalReason(stored, now),
             )
             throw AuthException.invalidCredentials()
         }
@@ -69,8 +82,42 @@ class RefreshTokenService(
         val user = stored.user
         if (!user.enabled) throw AuthException.userDisabled()
 
-        stored.revokedAt = Instant.now()
-        return user to issue(user)
+        if (unusedReplacement != null) {
+            unusedReplacement.revokedAt = now
+            log.info(
+                "Refresh for user {} reused token {}, retired {}: its replacement {} was never used, so it is withdrawn",
+                user.id,
+                stored.id,
+                stored.revokedAt,
+                unusedReplacement.id,
+            )
+        } else {
+            stored.revokedAt = now
+        }
+        val (replacement, raw) = issueToken(user)
+        stored.replacedBy = replacement
+        return user to raw
+    }
+
+    /**
+     * The replacement [stored] was rotated into, when that rotation's answer may simply have
+     * been lost: never used, not revoked, and recent enough. `null` otherwise.
+     */
+    private fun lostAnswerReplacement(stored: RefreshToken, now: Instant): RefreshToken? {
+        val retiredAt = stored.revokedAt ?: return null
+        val replacement = stored.replacedBy ?: return null
+        val withinWindow = retiredAt.plus(properties.refreshReuseWindow).isAfter(now)
+        return replacement.takeIf { withinWindow && stored.expiresAt.isAfter(now) && it.isUsable(now) }
+    }
+
+    private fun refusalReason(stored: RefreshToken, now: Instant): String {
+        val retiredAt = stored.revokedAt ?: return "expired at ${stored.expiresAt}"
+        val replacement = stored.replacedBy ?: return "was revoked at $retiredAt"
+        return when {
+            replacement.revokedAt != null -> "was rotated at $retiredAt into ${replacement.id}, which has since been used or revoked"
+            !retiredAt.plus(properties.refreshReuseWindow).isAfter(now) -> "was rotated at $retiredAt, longer ago than the reuse window"
+            else -> "was rotated at $retiredAt and has since expired"
+        }
     }
 
     fun revoke(rawToken: String) {

@@ -31,6 +31,11 @@ class RefreshToken(
     @Column(name = "revoked_at")
     var revokedAt: Instant? = null,
 ) {
+    /** The token a rotation issued in place of this one; `null` until it is rotated. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "replaced_by")
+    var replacedBy: RefreshToken? = null
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     var id: UUID? = null

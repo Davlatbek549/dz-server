@@ -78,6 +78,7 @@ dz:
     issuer: dz-server
     access-token-ttl: 15m
     refresh-token-ttl: 30d
+    refresh-reuse-window: 24h
 
 server:
   # Hosts assign the port and pass it in as PORT; DZ_SERVER_PORT stays as the

@@ -97,6 +97,13 @@ Refresh tokens are rows in `refresh_tokens`, so logout can revoke them; only a S
 stored. Each refresh **rotates** the token — using one invalidates it, so a stolen copy stops
 working the next time the real client refreshes.
 
+One exception: if the answer to a refresh never reaches the app (it was paused mid-request, or
+gave up while Render was waking), the app still holds the old token. That old token may refresh
+once more while the replacement it never received is unused and the rotation is under
+`dz.jwt.refresh-reuse-window` old (24h). The unused replacement is withdrawn, so one copy of the
+session carries on. Once the replacement has been used, or logout or a password reset revoked
+it, the old token is refused as before.
+
 Passwords are hashed with BCrypt and never returned by any endpoint.
 
 ### Client contract
