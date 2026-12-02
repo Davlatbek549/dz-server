@@ -10,6 +10,7 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -25,6 +26,7 @@ class RefreshTokenService(
     private val properties: JwtProperties,
 ) {
     private val random = SecureRandom()
+    private val log = LoggerFactory.getLogger(javaClass)
 
     fun issue(user: User): String {
         val rawToken = generateRawToken()
@@ -45,10 +47,24 @@ class RefreshTokenService(
      * real client refreshes next, at which point the stolen copy stops working.
      */
     fun rotate(rawToken: String): Pair<User, String> {
-        val stored = repository.findByTokenHash(hash(rawToken))
-            .orElseThrow { AuthException.invalidCredentials() }
+        val stored = repository.findByTokenHash(hash(rawToken)).orElse(null)
+        if (stored == null) {
+            log.warn("Refresh refused: no such token")
+            throw AuthException.invalidCredentials()
+        }
 
-        if (!stored.isUsable()) throw AuthException.invalidCredentials()
+        if (!stored.isUsable()) {
+            // A refusal signs the reader out on their device, so the reason is worth having when
+            // someone asks why. Ids and times only: the token itself never reaches the log.
+            log.warn(
+                "Refresh refused for user {}: token {} issued {} {}",
+                stored.user.id,
+                stored.id,
+                stored.createdAt,
+                stored.revokedAt?.let { "was already used or revoked at $it" } ?: "expired at ${stored.expiresAt}",
+            )
+            throw AuthException.invalidCredentials()
+        }
 
         val user = stored.user
         if (!user.enabled) throw AuthException.userDisabled()

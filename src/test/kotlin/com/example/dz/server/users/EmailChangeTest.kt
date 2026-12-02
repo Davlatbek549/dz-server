@@ -56,7 +56,7 @@ class EmailChangeTest {
 
     private fun uniqueEmail() = "user-${UUID.randomUUID()}@example.com"
 
-    private class Account(val email: String, val token: String)
+    private class Account(val email: String, val token: String, val refreshToken: String = "")
 
     private fun account(verified: Boolean = true): Account {
         val email = uniqueEmail()
@@ -66,7 +66,11 @@ class EmailChangeTest {
         }.andReturn().response.contentAsString
         users.findByEmailIgnoringCase(email).get().emailVerified = verified
         mailer.clear()
-        return Account(email, Regex("\"token\":\"([^\"]+)\"").find(body)!!.groupValues[1])
+        return Account(
+            email,
+            Regex("\"token\":\"([^\"]+)\"").find(body)!!.groupValues[1],
+            Regex("\"refreshToken\":\"([^\"]+)\"").find(body)!!.groupValues[1],
+        )
     }
 
     private fun start(account: Account, newEmail: String, currentPassword: String? = password) =
@@ -327,5 +331,21 @@ class EmailChangeTest {
             header(HttpHeaders.AUTHORIZATION, "Bearer ${account.token}")
         }.andExpect { status { isOk() } }
         assertTrue(codes.findAll().none { it.purpose == VerificationPurpose.ChangeEmail && it.isUsable() && it.newEmail == newEmail })
+    }
+
+    @Test
+    fun `the session from before the change can still be renewed`() {
+        val account = account()
+        val newEmail = uniqueEmail()
+        start(account, newEmail)
+        confirm(account, mailer.lastCode()).andExpect { status { isOk() } }
+
+        mockMvc.post("/api/v1/auth/refresh") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"refreshToken":"${account.refreshToken}"}"""
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.user.email") { value(newEmail) }
+        }
     }
 }
