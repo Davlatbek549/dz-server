@@ -180,7 +180,12 @@ class AuthFlowTest {
         val (_, secondRefresh) = tokensOf(refreshed)
         assert(firstRefresh != secondRefresh) { "Refresh token was not rotated" }
 
-        // Replaying the consumed token must fail.
+        // Once the replacement has been used, replaying the consumed token must fail.
+        // (Before that, it may renew once more: see RefreshReuseTest.)
+        mockMvc.post("/api/v1/auth/refresh") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"refreshToken":"$secondRefresh"}"""
+        }.andExpect { status { isOk() } }
         mockMvc.post("/api/v1/auth/refresh") {
             contentType = MediaType.APPLICATION_JSON
             content = """{"refreshToken":"$firstRefresh"}"""
