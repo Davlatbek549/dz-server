@@ -6,12 +6,15 @@ import com.example.dz.server.friends.dto.FriendResponse
 import com.example.dz.server.friends.dto.FriendsResponse
 import com.example.dz.server.friends.dto.SendFriendRequestRequest
 import com.example.dz.server.friends.dto.SuggestedUsersResponse
+import com.example.dz.server.friends.dto.UpdateFriendPreferencesRequest
 import com.example.dz.server.friends.service.FriendService
 import jakarta.validation.Valid
 import java.util.UUID
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -43,6 +46,18 @@ class FriendController(private val friendService: FriendService) {
     @GetMapping("/{friendId}")
     fun getFriend(@AuthenticationPrincipal userId: UUID, @PathVariable friendId: UUID): FriendResponse =
         friendService.getFriend(userId, friendId)
+
+    @PatchMapping("/{friendId}")
+    fun updatePreferences(
+        @AuthenticationPrincipal userId: UUID,
+        @PathVariable friendId: UUID,
+        @Valid @RequestBody request: UpdateFriendPreferencesRequest,
+    ): FriendResponse = friendService.updatePreferences(userId, friendId, request)
+
+    @DeleteMapping("/{friendId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun removeFriend(@AuthenticationPrincipal userId: UUID, @PathVariable friendId: UUID) =
+        friendService.removeFriend(userId, friendId)
 
     @PostMapping("/requests")
     @ResponseStatus(HttpStatus.CREATED)

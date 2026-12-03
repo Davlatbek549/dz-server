@@ -10,7 +10,9 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 
@@ -57,6 +59,75 @@ class ChatTest {
             contentType = MediaType.APPLICATION_JSON
             content = """{"text":"$text"}"""
         }
+
+    private fun mute(token: String, friendId: UUID) =
+        mockMvc.patch("/api/v1/friends/$friendId") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"muted":true}"""
+        }.andExpect { status { isOk() } }
+
+    @Test
+    fun `a message from a muted friend is delivered but not notified`() {
+        val (aliceId, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        mute(bobToken, aliceId)
+
+        send(aliceToken, bobId, "you won't hear about this").andExpect { status { isCreated() } }
+
+        mockMvc.get("/api/v1/notifications") { header(HttpHeaders.AUTHORIZATION, "Bearer $bobToken") }
+            .andExpect { jsonPath("$.notifications[?(@.category=='Chat')]") { isEmpty() } }
+        // Muted, not blocked: the message still arrives and counts as unread.
+        mockMvc.get("/api/v1/chats") { header(HttpHeaders.AUTHORIZATION, "Bearer $bobToken") }
+            .andExpect { jsonPath("$.chats[0].unreadCount") { value(1) } }
+
+        // The mute is Bob's alone -- Alice still hears from him.
+        send(bobToken, aliceId, "but I can still reach you").andExpect { status { isCreated() } }
+        mockMvc.get("/api/v1/notifications") { header(HttpHeaders.AUTHORIZATION, "Bearer $aliceToken") }
+            .andExpect { jsonPath("$.notifications[?(@.category=='Chat')].message") { value("but I can still reach you") } }
+    }
+
+    @Test
+    fun `a message from a friend who isn't muted is notified`() {
+        val (_, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+
+        send(aliceToken, bobId, "ping").andExpect { status { isCreated() } }
+
+        mockMvc.get("/api/v1/notifications") { header(HttpHeaders.AUTHORIZATION, "Bearer $bobToken") }
+            .andExpect {
+                jsonPath("$.notifications[?(@.category=='Chat')].title") { value("Alice") }
+                jsonPath("$.notifications[?(@.category=='Chat')].message") { value("ping") }
+            }
+    }
+
+    @Test
+    fun `deleting a friend hides the thread, and becoming friends again brings it back`() {
+        val (aliceId, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        send(aliceToken, bobId, "before the falling-out").andExpect { status { isCreated() } }
+
+        mockMvc.delete("/api/v1/friends/$bobId") { header(HttpHeaders.AUTHORIZATION, "Bearer $aliceToken") }
+            .andExpect { status { isNoContent() } }
+
+        mockMvc.get("/api/v1/messages/$aliceId") { header(HttpHeaders.AUTHORIZATION, "Bearer $bobToken") }
+            .andExpect { status { isNotFound() } }
+        send(bobToken, aliceId, "hello?").andExpect { status { isNotFound() } }
+        mockMvc.get("/api/v1/chats") { header(HttpHeaders.AUTHORIZATION, "Bearer $bobToken") }
+            .andExpect { jsonPath("$.chats.length()") { value(0) } }
+
+        befriend(aliceToken, bobToken, bobId)
+
+        mockMvc.get("/api/v1/messages/$aliceId") { header(HttpHeaders.AUTHORIZATION, "Bearer $bobToken") }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.messages.length()") { value(1) }
+                jsonPath("$.messages[0].text") { value("before the falling-out") }
+            }
+    }
 
     private fun requestIdOf(result: ResultActionsDsl): String {
         val body = result.andReturn().response.contentAsString

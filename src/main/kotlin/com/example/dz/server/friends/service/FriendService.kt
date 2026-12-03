@@ -5,6 +5,8 @@ import com.example.dz.server.friends.dto.FriendRequestsResponse
 import com.example.dz.server.friends.dto.FriendResponse
 import com.example.dz.server.friends.dto.FriendsResponse
 import com.example.dz.server.friends.dto.SuggestedUsersResponse
+import com.example.dz.server.friends.dto.UpdateFriendPreferencesRequest
+import com.example.dz.server.friends.entity.FriendPreferenceId
 import com.example.dz.server.friends.entity.FriendRequest
 import com.example.dz.server.friends.entity.FriendRequestStatus
 import com.example.dz.server.friends.exception.FriendErrorCode
@@ -14,6 +16,7 @@ import com.example.dz.server.friends.exception.FriendRequestNotFoundException
 import com.example.dz.server.friends.mapper.toFriendResponse
 import com.example.dz.server.friends.mapper.toFriendSummary
 import com.example.dz.server.friends.mapper.toResponse
+import com.example.dz.server.friends.repository.FriendPreferenceRepository
 import com.example.dz.server.friends.repository.FriendRequestRepository
 import com.example.dz.server.library.dto.LibraryBookResponse
 import com.example.dz.server.library.mapper.toResponse as toLibraryBookResponse
@@ -33,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional
 @Transactional
 class FriendService(
     private val friendRequests: FriendRequestRepository,
+    private val preferences: FriendPreferenceRepository,
     private val users: UserRepository,
     private val libraryBooks: LibraryBookRepository,
     private val notificationService: NotificationService,
@@ -42,16 +46,42 @@ class FriendService(
     fun listFriends(userId: UUID): FriendsResponse {
         val friendIds = friendRequests.findAllForUser(userId, FriendRequestStatus.Accepted)
             .map { other(it, userId) }
-        val friends = users.findAllById(friendIds).map { it.toFriendResponse(currentBookOf(it.requireId())) }
+        // Archived friends are kept: the app needs them for its Archived section.
+        val preferenceByFriend = preferences.findAllForUser(userId).associateBy { it.id.friendId }
+        val friends = users.findAllById(friendIds).map {
+            it.toFriendResponse(currentBookOf(it.requireId()), preferenceByFriend[it.requireId()])
+        }
         return FriendsResponse(friends = friends)
     }
 
     @Transactional(readOnly = true)
     fun getFriend(userId: UUID, friendId: UUID): FriendResponse {
-        friendRequests.findBetween(userId, friendId, FriendRequestStatus.Accepted)
+        requireFriendship(userId, friendId)
+        return friendResponse(userId, friendId)
+    }
+
+    /**
+     * Mute and archive are the caller's alone -- the friend is never told, and
+     * their own row for the caller is untouched.
+     */
+    fun updatePreferences(userId: UUID, friendId: UUID, request: UpdateFriendPreferencesRequest): FriendResponse {
+        requireFriendship(userId, friendId)
+        preferences.upsert(userId, friendId, muted = request.muted, archived = request.archived)
+        return friendResponse(userId, friendId)
+    }
+
+    /**
+     * Ends the friendship for both people, whoever sent the original request,
+     * and drops both sides' preferences with it. The messages between them are
+     * kept: chat only serves a thread between friends, so it disappears now and
+     * comes back whole if they become friends again. A fresh request can follow
+     * straight away, because the pending-pair index only covers Pending rows.
+     */
+    fun removeFriend(userId: UUID, friendId: UUID) {
+        val friendship = friendRequests.findBetween(userId, friendId, FriendRequestStatus.Accepted)
             .orElseThrow { FriendNotFoundException(friendId.toString()) }
-        val friend = users.findById(friendId).orElseThrow { FriendNotFoundException(friendId.toString()) }
-        return friend.toFriendResponse(currentBookOf(friendId))
+        friendRequests.delete(friendship)
+        preferences.deleteBetween(userId, friendId)
     }
 
     @Transactional(readOnly = true)
@@ -133,7 +163,8 @@ class FriendService(
             message = "${accepter.name} accepted your friend request",
         )
 
-        return requester.toFriendResponse(currentBookOf(requester.requireId()))
+        // A friendship this new has no preferences yet -- removeFriend clears them when one ends.
+        return requester.toFriendResponse(currentBookOf(requester.requireId()), preference = null)
     }
 
     fun declineRequest(userId: UUID, requestId: UUID) {
@@ -141,6 +172,17 @@ class FriendService(
             .orElseThrow { FriendRequestNotFoundException(requestId.toString()) }
         request.status = FriendRequestStatus.Declined
         request.respondedAt = Instant.now()
+    }
+
+    private fun requireFriendship(userId: UUID, friendId: UUID) {
+        friendRequests.findBetween(userId, friendId, FriendRequestStatus.Accepted)
+            .orElseThrow { FriendNotFoundException(friendId.toString()) }
+    }
+
+    private fun friendResponse(userId: UUID, friendId: UUID): FriendResponse {
+        val friend = users.findById(friendId).orElseThrow { FriendNotFoundException(friendId.toString()) }
+        val preference = preferences.findById(FriendPreferenceId(userId = userId, friendId = friendId)).orElse(null)
+        return friend.toFriendResponse(currentBookOf(friendId), preference)
     }
 
     private fun currentBookOf(userId: UUID): LibraryBookResponse? =
