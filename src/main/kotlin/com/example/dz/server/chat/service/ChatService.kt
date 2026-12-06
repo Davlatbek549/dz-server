@@ -70,6 +70,9 @@ class ChatService(
 
         // The recipient muted the sender: the message is still delivered and
         // counts as unread, it just doesn't land in their notification feed.
+        // Chat is the only place a friend's own doing notifies anyone today; if
+        // friend-activity notifications are ever added (a friend finished a
+        // book, started a new one), mute will need applying there too.
         if (!friendPreferences.isMuted(userId = friendId, friendId = userId)) {
             notificationService.notify(
                 userId = friendId,
