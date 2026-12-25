@@ -10,6 +10,7 @@ import com.example.dz.server.chat.mapper.toResponse
 import com.example.dz.server.chat.repository.MessageRepository
 import com.example.dz.server.friends.entity.FriendRequestStatus
 import com.example.dz.server.friends.exception.FriendNotFoundException
+import com.example.dz.server.friends.repository.FriendPreferenceRepository
 import com.example.dz.server.friends.repository.FriendRequestRepository
 import com.example.dz.server.notifications.entity.NotificationCategory
 import com.example.dz.server.notifications.service.NotificationService
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional
 class ChatService(
     private val messages: MessageRepository,
     private val friendRequests: FriendRequestRepository,
+    private val friendPreferences: FriendPreferenceRepository,
     private val users: UserRepository,
     private val notificationService: NotificationService,
 ) {
@@ -66,12 +68,19 @@ class ChatService(
         val sender = users.findById(userId).orElseThrow { UserNotFoundException(userId) }
         val message = messages.save(Message(senderId = userId, recipientId = friendId, text = text))
 
-        notificationService.notify(
-            userId = friendId,
-            category = NotificationCategory.Chat,
-            title = sender.name,
-            message = text,
-        )
+        // The recipient muted the sender: the message is still delivered and
+        // counts as unread, it just doesn't land in their notification feed.
+        // Chat is the only place a friend's own doing notifies anyone today; if
+        // friend-activity notifications are ever added (a friend finished a
+        // book, started a new one), mute will need applying there too.
+        if (!friendPreferences.isMuted(userId = friendId, friendId = userId)) {
+            notificationService.notify(
+                userId = friendId,
+                category = NotificationCategory.Chat,
+                title = sender.name,
+                message = text,
+            )
+        }
 
         return message.toResponse()
     }
