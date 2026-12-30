@@ -27,6 +27,11 @@ class NotificationService(private val notifications: NotificationRepository) {
         return notification.toResponse()
     }
 
+    /** The reader opened their chat with [senderId], so what the feed says about its messages is old news. */
+    fun markChatRead(userId: UUID, senderId: UUID) {
+        notifications.markReadFromSender(userId, senderId, NotificationCategory.Chat)
+    }
+
     /** Called by other modules (friends, chat) to drop a row into someone's feed. */
     fun notify(
         userId: UUID,
