@@ -38,6 +38,10 @@ class Notification(
 
     @Column(name = "is_read", nullable = false)
     var isRead: Boolean = false,
+
+    /** Who it is about, when it is about someone: the sender of a `Chat` one. */
+    @Column(name = "sender_id", updatable = false)
+    var senderId: UUID? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
