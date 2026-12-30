@@ -32,10 +32,21 @@ data class MessageResponse(
     val text: String,
     val createdAt: Instant,
     val readAt: Instant?,
+    /** When the sender last changed the text; null if they never did. */
+    val editedAt: Instant?,
 )
 
 data class SendMessageRequest(
     @field:NotBlank(message = "Message text is required")
-    @field:Size(max = 5000, message = "Message is too long")
+    @field:Size(max = MAX_MESSAGE_LENGTH, message = "Message is too long")
     val text: String,
 )
+
+/** Held to the same rules as [SendMessageRequest]: an edit can't say what a new message couldn't. */
+data class EditMessageRequest(
+    @field:NotBlank(message = "Message text is required")
+    @field:Size(max = MAX_MESSAGE_LENGTH, message = "Message is too long")
+    val text: String,
+)
+
+private const val MAX_MESSAGE_LENGTH = 5000

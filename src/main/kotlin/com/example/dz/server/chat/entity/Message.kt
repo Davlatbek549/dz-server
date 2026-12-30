@@ -34,5 +34,12 @@ class Message(
     @Column(name = "read_at")
     var readAt: Instant? = null
 
+    @Column(name = "edited_at")
+    var editedAt: Instant? = null
+
+    /** Set once the sender deletes it. The row stays, but nothing the API returns may include it. */
+    @Column(name = "deleted_at")
+    var deletedAt: Instant? = null
+
     fun requireId(): UUID = checkNotNull(id) { "Message has not been persisted yet" }
 }

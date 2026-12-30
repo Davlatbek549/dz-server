@@ -2,6 +2,8 @@ package com.example.dz.server.common.exception
 
 import com.example.dz.server.auth.exception.AuthErrorCode
 import com.example.dz.server.auth.exception.AuthException
+import com.example.dz.server.chat.exception.MessageException
+import com.example.dz.server.chat.exception.MessageNotFoundException
 import com.example.dz.server.collections.exception.CollectionNotFoundException
 import com.example.dz.server.friends.exception.FriendException
 import com.example.dz.server.friends.exception.FriendNotFoundException
@@ -179,6 +181,18 @@ class ApiExceptionHandler {
             .status(HttpStatus.NOT_FOUND)
             .body(ApiError(code = CODE_FRIEND_NOT_FOUND, message = "Not friends with this user"))
 
+    @ExceptionHandler(MessageException::class)
+    fun handleMessage(exception: MessageException): ResponseEntity<ApiError> =
+        ResponseEntity
+            .status(exception.code.status)
+            .body(ApiError(code = exception.code.name, message = exception.message))
+
+    @ExceptionHandler(MessageNotFoundException::class)
+    fun handleMessageNotFound(): ResponseEntity<ApiError> =
+        ResponseEntity
+            .status(HttpStatus.NOT_FOUND)
+            .body(ApiError(code = CODE_MESSAGE_NOT_FOUND, message = "Message not found"))
+
     /**
      * A public address with nothing behind it, such as `/files/...` for a photo that was removed or
      * on a server that keeps no files. Without this the catch-all below would call it a 500.
@@ -207,6 +221,7 @@ class ApiExceptionHandler {
         const val CODE_NOTIFICATION_NOT_FOUND = "NotificationNotFound"
         const val CODE_FRIEND_REQUEST_NOT_FOUND = "FriendRequestNotFound"
         const val CODE_FRIEND_NOT_FOUND = "FriendNotFound"
+        const val CODE_MESSAGE_NOT_FOUND = "MessageNotFound"
         const val CODE_NOT_FOUND = "NotFound"
         const val CODE_PROFILE_NOT_FOUND = "ProfileNotFound"
     }

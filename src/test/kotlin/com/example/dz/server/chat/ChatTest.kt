@@ -1,6 +1,9 @@
 package com.example.dz.server.chat
 
 import com.example.dz.server.users.repository.UserRepository
+import jakarta.persistence.EntityManager
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -26,6 +29,9 @@ class ChatTest {
 
     @Autowired
     private lateinit var users: UserRepository
+
+    @Autowired
+    private lateinit var entityManager: EntityManager
 
     private fun signUpAndGetToken(name: String = "Reader"): Pair<UUID, String> {
         val email = "user-${UUID.randomUUID()}@example.com"
@@ -66,6 +72,177 @@ class ChatTest {
             contentType = MediaType.APPLICATION_JSON
             content = """{"muted":true}"""
         }.andExpect { status { isOk() } }
+
+    private fun edit(token: String, messageId: String, text: String) =
+        mockMvc.patch("/api/v1/messages/$messageId") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"text":"$text"}"""
+        }
+
+    private fun deleteMessage(token: String, messageId: String) =
+        mockMvc.delete("/api/v1/messages/$messageId") { header(HttpHeaders.AUTHORIZATION, "Bearer $token") }
+
+    private fun thread(token: String, friendId: UUID) =
+        mockMvc.get("/api/v1/messages/$friendId") { header(HttpHeaders.AUTHORIZATION, "Bearer $token") }
+
+    private fun chats(token: String) =
+        mockMvc.get("/api/v1/chats") { header(HttpHeaders.AUTHORIZATION, "Bearer $token") }
+
+    private fun sendAndGetId(token: String, friendId: UUID, text: String): String =
+        requestIdOf(send(token, friendId, text).andExpect { status { isCreated() } })
+
+    /** Moves a message into the past. In SQL, because the entity never updates `created_at`. */
+    private fun age(messageId: String, by: Duration) {
+        entityManager.flush()
+        entityManager.createNativeQuery("update messages set created_at = :at where id = :id")
+            .setParameter("at", Instant.now().minus(by))
+            .setParameter("id", UUID.fromString(messageId))
+            .executeUpdate()
+        entityManager.clear()
+    }
+
+    @Test
+    fun `the sender edits a message, and both sides see the new text marked as edited`() {
+        val (aliceId, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        val id = sendAndGetId(aliceToken, bobId, "helo")
+        thread(aliceToken, bobId).andExpect { jsonPath("$.messages[0].editedAt") { value(null) } }
+
+        edit(aliceToken, id, "hello").andExpect {
+            status { isOk() }
+            jsonPath("$.id") { value(id) }
+            jsonPath("$.text") { value("hello") }
+            jsonPath("$.editedAt") { isNotEmpty() }
+        }
+
+        // Read back from the database rather than from what the edit left in memory.
+        entityManager.flush()
+        entityManager.clear()
+        for ((token, friendId) in listOf(aliceToken to bobId, bobToken to aliceId)) {
+            thread(token, friendId).andExpect {
+                jsonPath("$.messages.length()") { value(1) }
+                jsonPath("$.messages[0].text") { value("hello") }
+                jsonPath("$.messages[0].editedAt") { isNotEmpty() }
+            }
+        }
+    }
+
+    @Test
+    fun `an edit is held to the same rules as sending`() {
+        val (_, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        val id = sendAndGetId(aliceToken, bobId, "original")
+
+        for (text in listOf("   ", "a".repeat(5001))) {
+            send(aliceToken, bobId, text).andExpect { status { isBadRequest() } }
+            edit(aliceToken, id, text).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.code") { value("ValidationFailed") }
+            }
+        }
+        edit(aliceToken, id, "a".repeat(5000)).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `only the sender can edit or delete a message`() {
+        val (_, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        val (_, strangerToken) = signUpAndGetToken("Stranger")
+        befriend(aliceToken, bobToken, bobId)
+        val id = sendAndGetId(aliceToken, bobId, "mine")
+
+        for (token in listOf(bobToken, strangerToken)) {
+            edit(token, id, "not yours").andExpect {
+                status { isForbidden() }
+                jsonPath("$.code") { value("NotMessageSender") }
+            }
+            deleteMessage(token, id).andExpect {
+                status { isForbidden() }
+                jsonPath("$.code") { value("NotMessageSender") }
+            }
+        }
+
+        thread(aliceToken, bobId).andExpect {
+            jsonPath("$.messages[0].text") { value("mine") }
+            jsonPath("$.messages[0].editedAt") { value(null) }
+        }
+    }
+
+    @Test
+    fun `a message can be edited for 48 hours, and deleted at any age`() {
+        val (_, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        val id = sendAndGetId(aliceToken, bobId, "original")
+
+        age(id, by = Duration.ofHours(48).minusMinutes(1))
+        edit(aliceToken, id, "just in time").andExpect { status { isOk() } }
+
+        age(id, by = Duration.ofHours(48).plusMinutes(1))
+        edit(aliceToken, id, "too late").andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("EditWindowExpired") }
+        }
+        thread(aliceToken, bobId).andExpect { jsonPath("$.messages[0].text") { value("just in time") } }
+
+        deleteMessage(aliceToken, id).andExpect { status { isNoContent() } }
+    }
+
+    @Test
+    fun `a deleted message disappears from both threads, the unread count and the preview`() {
+        val (aliceId, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        val first = sendAndGetId(aliceToken, bobId, "keep this")
+        val second = sendAndGetId(aliceToken, bobId, "not this")
+        chats(bobToken).andExpect {
+            jsonPath("$.chats[0].lastMessage.text") { value("not this") }
+            jsonPath("$.chats[0].unreadCount") { value(2) }
+        }
+
+        deleteMessage(aliceToken, second).andExpect { status { isNoContent() } }
+
+        // Chats before threads: opening Bob's thread would mark everything read.
+        for (token in listOf(aliceToken, bobToken)) {
+            chats(token).andExpect { jsonPath("$.chats[0].lastMessage.text") { value("keep this") } }
+        }
+        chats(bobToken).andExpect { jsonPath("$.chats[0].unreadCount") { value(1) } }
+        for ((token, friendId) in listOf(aliceToken to bobId, bobToken to aliceId)) {
+            thread(token, friendId).andExpect {
+                jsonPath("$.messages.length()") { value(1) }
+                jsonPath("$.messages[0].id") { value(first) }
+            }
+        }
+
+        // With nothing left, the chat is as empty as before anyone wrote.
+        deleteMessage(aliceToken, first).andExpect { status { isNoContent() } }
+        chats(bobToken).andExpect {
+            jsonPath("$.chats[0].lastMessage") { value(null) }
+            jsonPath("$.chats[0].unreadCount") { value(0) }
+        }
+    }
+
+    @Test
+    fun `a deleted message can't be deleted again or edited, and neither can one that never was`() {
+        val (_, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        val id = sendAndGetId(aliceToken, bobId, "gone")
+        deleteMessage(aliceToken, id).andExpect { status { isNoContent() } }
+
+        for (missing in listOf(id, UUID.randomUUID().toString())) {
+            deleteMessage(aliceToken, missing).andExpect {
+                status { isNotFound() }
+                jsonPath("$.code") { value("MessageNotFound") }
+            }
+            edit(aliceToken, missing, "back again").andExpect { status { isNotFound() } }
+        }
+        // Not even the 403 a live message would give away.
+        deleteMessage(bobToken, id).andExpect { status { isNotFound() } }
+    }
 
     @Test
     fun `a message from a muted friend is delivered but not notified`() {
@@ -142,6 +319,11 @@ class ChatTest {
             contentType = MediaType.APPLICATION_JSON
             content = """{"text":"hi"}"""
         }.andExpect { status { isUnauthorized() } }
+        mockMvc.patch("/api/v1/messages/${UUID.randomUUID()}") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"text":"hi"}"""
+        }.andExpect { status { isUnauthorized() } }
+        mockMvc.delete("/api/v1/messages/${UUID.randomUUID()}").andExpect { status { isUnauthorized() } }
     }
 
     @Test
