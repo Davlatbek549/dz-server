@@ -5,6 +5,9 @@ import com.example.dz.server.chat.dto.ChatsResponse
 import com.example.dz.server.chat.dto.MessageResponse
 import com.example.dz.server.chat.dto.MessagesResponse
 import com.example.dz.server.chat.entity.Message
+import com.example.dz.server.chat.exception.MessageErrorCode
+import com.example.dz.server.chat.exception.MessageException
+import com.example.dz.server.chat.exception.MessageNotFoundException
 import com.example.dz.server.chat.mapper.toChatFriendSummary
 import com.example.dz.server.chat.mapper.toResponse
 import com.example.dz.server.chat.repository.MessageRepository
@@ -16,6 +19,7 @@ import com.example.dz.server.notifications.entity.NotificationCategory
 import com.example.dz.server.notifications.service.NotificationService
 import com.example.dz.server.users.exception.UserNotFoundException
 import com.example.dz.server.users.repository.UserRepository
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import org.springframework.data.domain.PageRequest
@@ -41,7 +45,7 @@ class ChatService(
         val chats = friendIds.mapNotNull { friendId ->
             val friend = friendsById[friendId] ?: return@mapNotNull null
             val lastMessage = messages.findThreadDesc(userId, friendId, PageRequest.of(0, 1)).firstOrNull()
-            val unread = messages.countBySenderIdAndRecipientIdAndReadAtIsNull(friendId, userId)
+            val unread = messages.countBySenderIdAndRecipientIdAndReadAtIsNullAndDeletedAtIsNull(friendId, userId)
             ChatResponse(
                 friend = friend.toChatFriendSummary(),
                 lastMessage = lastMessage?.toResponse(),
@@ -85,8 +89,38 @@ class ChatService(
         return message.toResponse()
     }
 
+    fun editMessage(userId: UUID, messageId: UUID, text: String): MessageResponse {
+        val message = requireOwnMessage(userId, messageId)
+        val now = Instant.now()
+        if (now.isAfter(message.createdAt.plus(EDIT_WINDOW))) {
+            throw MessageException(MessageErrorCode.EditWindowExpired, "This message is too old to edit")
+        }
+        message.text = text
+        message.editedAt = now
+        return message.toResponse()
+    }
+
+    /** Unlike an edit, allowed however old the message is. */
+    fun deleteMessage(userId: UUID, messageId: UUID) {
+        requireOwnMessage(userId, messageId).deletedAt = Instant.now()
+    }
+
+    /** A deleted message is not found for anyone, its sender included. */
+    private fun requireOwnMessage(userId: UUID, messageId: UUID): Message {
+        val message = messages.findForUpdate(messageId) ?: throw MessageNotFoundException(messageId.toString())
+        if (message.senderId != userId) {
+            throw MessageException(MessageErrorCode.NotMessageSender, "Only the sender can change a message")
+        }
+        return message
+    }
+
     private fun requireFriendship(userId: UUID, friendId: UUID) {
         friendRequests.findBetween(userId, friendId, FriendRequestStatus.Accepted)
             .orElseThrow { FriendNotFoundException(friendId.toString()) }
+    }
+
+    private companion object {
+        /** How long after sending a message its text can still be changed. */
+        val EDIT_WINDOW: Duration = Duration.ofHours(48)
     }
 }

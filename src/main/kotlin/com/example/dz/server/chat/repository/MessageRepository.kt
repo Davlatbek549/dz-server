@@ -1,10 +1,12 @@
 package com.example.dz.server.chat.repository
 
 import com.example.dz.server.chat.entity.Message
+import jakarta.persistence.LockModeType
 import java.time.Instant
 import java.util.UUID
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
@@ -16,6 +18,7 @@ interface MessageRepository : JpaRepository<Message, UUID> {
         select m from Message m
          where least(m.senderId, m.recipientId) = least(:userId, :friendId)
            and greatest(m.senderId, m.recipientId) = greatest(:userId, :friendId)
+           and m.deletedAt is null
          order by m.createdAt asc
         """,
     )
@@ -27,6 +30,7 @@ interface MessageRepository : JpaRepository<Message, UUID> {
         select m from Message m
          where least(m.senderId, m.recipientId) = least(:userId, :friendId)
            and greatest(m.senderId, m.recipientId) = greatest(:userId, :friendId)
+           and m.deletedAt is null
          order by m.createdAt desc
         """,
     )
@@ -38,9 +42,19 @@ interface MessageRepository : JpaRepository<Message, UUID> {
         """
         update Message m set m.readAt = :now
          where m.senderId = :friendId and m.recipientId = :userId and m.readAt is null
+           and m.deletedAt is null
         """,
     )
     fun markThreadRead(userId: UUID, friendId: UUID, now: Instant): Int
 
-    fun countBySenderIdAndRecipientIdAndReadAtIsNull(senderId: UUID, recipientId: UUID): Long
+    fun countBySenderIdAndRecipientIdAndReadAtIsNullAndDeletedAtIsNull(senderId: UUID, recipientId: UUID): Long
+
+    /**
+     * One message, locked until the transaction ends. Saving an entity writes every column, so
+     * without the lock an edit racing a delete, or the recipient opening the thread, could write
+     * back the old null and undo it.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Message m where m.id = :id and m.deletedAt is null")
+    fun findForUpdate(id: UUID): Message?
 }

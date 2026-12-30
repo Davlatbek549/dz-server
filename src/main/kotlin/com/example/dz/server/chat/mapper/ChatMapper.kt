@@ -12,6 +12,7 @@ fun Message.toResponse() = MessageResponse(
     text = text,
     createdAt = createdAt,
     readAt = readAt,
+    editedAt = editedAt,
 )
 
 fun User.toChatFriendSummary() = ChatFriendSummary(
