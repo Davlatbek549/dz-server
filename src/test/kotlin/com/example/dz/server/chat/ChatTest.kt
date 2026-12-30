@@ -5,6 +5,8 @@ import jakarta.persistence.EntityManager
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -262,11 +264,11 @@ class ChatTest {
         // The mute is Bob's alone -- Alice still hears from him.
         send(bobToken, aliceId, "but I can still reach you").andExpect { status { isCreated() } }
         mockMvc.get("/api/v1/notifications") { header(HttpHeaders.AUTHORIZATION, "Bearer $aliceToken") }
-            .andExpect { jsonPath("$.notifications[?(@.category=='Chat')].message") { value("but I can still reach you") } }
+            .andExpect { jsonPath("$.notifications[?(@.category=='Chat')].title") { value("New message from Bob") } }
     }
 
     @Test
-    fun `a message from a friend who isn't muted is notified`() {
+    fun `a message is notified by who sent it, without its text`() {
         val (_, aliceToken) = signUpAndGetToken("Alice")
         val (bobId, bobToken) = signUpAndGetToken("Bob")
         befriend(aliceToken, bobToken, bobId)
@@ -275,8 +277,10 @@ class ChatTest {
 
         mockMvc.get("/api/v1/notifications") { header(HttpHeaders.AUTHORIZATION, "Bearer $bobToken") }
             .andExpect {
-                jsonPath("$.notifications[?(@.category=='Chat')].title") { value("Alice") }
-                jsonPath("$.notifications[?(@.category=='Chat')].message") { value("ping") }
+                jsonPath("$.notifications[?(@.category=='Chat')].title") { value("New message from Alice") }
+                jsonPath("$.notifications[?(@.category=='Chat')].message") { value("") }
+                // Nowhere else in the feed either: a copy would outlive an edit or a delete.
+                content { string(not(containsString("ping"))) }
             }
     }
 

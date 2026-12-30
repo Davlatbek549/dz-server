@@ -81,8 +81,9 @@ class ChatService(
             notificationService.notify(
                 userId = friendId,
                 category = NotificationCategory.Chat,
-                title = sender.name,
-                message = text,
+                title = "New message from ${sender.name}",
+                // Never the text: a copy here would outlive an edit or a delete.
+                message = "",
             )
         }
 
