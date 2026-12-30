@@ -28,7 +28,15 @@ class NotificationService(private val notifications: NotificationRepository) {
     }
 
     /** Called by other modules (friends, chat) to drop a row into someone's feed. */
-    fun notify(userId: UUID, category: NotificationCategory, title: String, message: String) {
-        notifications.save(Notification(userId = userId, category = category, title = title, message = message))
+    fun notify(
+        userId: UUID,
+        category: NotificationCategory,
+        title: String,
+        message: String,
+        senderId: UUID? = null,
+    ) {
+        notifications.save(
+            Notification(userId = userId, category = category, title = title, message = message, senderId = senderId),
+        )
     }
 }

@@ -4,6 +4,7 @@ import com.example.dz.server.notifications.entity.Notification
 import com.example.dz.server.notifications.entity.NotificationCategory
 import com.example.dz.server.notifications.repository.NotificationRepository
 import com.example.dz.server.users.repository.UserRepository
+import jakarta.persistence.EntityManager
 import java.util.UUID
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -31,6 +32,9 @@ class NotificationTest {
     @Autowired
     private lateinit var notifications: NotificationRepository
 
+    @Autowired
+    private lateinit var entityManager: EntityManager
+
     private fun signUpAndGetToken(): Pair<UUID, String> {
         val email = "user-${UUID.randomUUID()}@example.com"
         val body = mockMvc.post("/api/v1/auth/signup") {
@@ -50,7 +54,10 @@ class NotificationTest {
         category: NotificationCategory,
         title: String = "Notification",
         message: String = "Something happened",
-    ) = notifications.save(Notification(userId = userId, category = category, title = title, message = message))
+        senderId: UUID? = null,
+    ) = notifications.save(
+        Notification(userId = userId, category = category, title = title, message = message, senderId = senderId),
+    )
 
     @Test
     fun `notifications require authentication`() {
@@ -89,6 +96,26 @@ class NotificationTest {
             jsonPath("$.notifications[0].category") { value("Store") }
             jsonPath("$.notifications[0].isRead") { value(false) }
             jsonPath("$.notifications[1].category") { value("Friends") }
+        }
+    }
+
+    @Test
+    fun `a notification outlives its sender's account, and then leads to nobody`() {
+        val (userId, token) = signUpAndGetToken()
+        val (senderId, _) = signUpAndGetToken()
+        seed(userId, NotificationCategory.Chat, title = "New message from Reader", message = "", senderId = senderId)
+        entityManager.flush()
+
+        users.deleteById(senderId)
+        entityManager.flush()
+        entityManager.clear()
+
+        mockMvc.get("/api/v1/notifications") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+        }.andExpect {
+            jsonPath("$.notifications.length()") { value(1) }
+            jsonPath("$.notifications[0].title") { value("New message from Reader") }
+            jsonPath("$.notifications[0].senderId") { value(null) }
         }
     }
 

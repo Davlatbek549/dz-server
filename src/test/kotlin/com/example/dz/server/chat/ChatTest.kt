@@ -269,7 +269,7 @@ class ChatTest {
 
     @Test
     fun `a message is notified by who sent it, without its text`() {
-        val (_, aliceToken) = signUpAndGetToken("Alice")
+        val (aliceId, aliceToken) = signUpAndGetToken("Alice")
         val (bobId, bobToken) = signUpAndGetToken("Bob")
         befriend(aliceToken, bobToken, bobId)
 
@@ -279,6 +279,9 @@ class ChatTest {
             .andExpect {
                 jsonPath("$.notifications[?(@.category=='Chat')].title") { value("New message from Alice") }
                 jsonPath("$.notifications[?(@.category=='Chat')].message") { value("") }
+                jsonPath("$.notifications[?(@.category=='Chat')].senderId") { value(aliceId.toString()) }
+                // The friend request that came first is not a chat, so it names nobody.
+                jsonPath("$.notifications[?(@.category=='Friends')].senderId") { value(null) }
                 // Nowhere else in the feed either: a copy would outlive an edit or a delete.
                 content { string(not(containsString("ping"))) }
             }

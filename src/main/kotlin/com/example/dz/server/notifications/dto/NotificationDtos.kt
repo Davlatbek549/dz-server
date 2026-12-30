@@ -18,4 +18,6 @@ data class NotificationResponse(
     val message: String,
     val isRead: Boolean,
     val createdAt: Instant,
+    /** Whose chat a `Chat` notification opens. Null on other categories, and on rows from before it was recorded. */
+    val senderId: String?,
 )

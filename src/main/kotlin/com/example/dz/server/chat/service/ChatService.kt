@@ -84,6 +84,7 @@ class ChatService(
                 title = "New message from ${sender.name}",
                 // Never the text: a copy here would outlive an edit or a delete.
                 message = "",
+                senderId = userId,
             )
         }
 

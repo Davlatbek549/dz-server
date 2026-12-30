@@ -10,4 +10,5 @@ fun Notification.toResponse() = NotificationResponse(
     message = message,
     isRead = isRead,
     createdAt = createdAt,
+    senderId = senderId?.toString(),
 )
