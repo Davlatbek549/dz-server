@@ -56,13 +56,18 @@ class ChatService(
     }
 
     /**
-     * Not read-only: opening a thread marks the friend's messages read as a
-     * side effect, which Postgres refuses inside a read-only transaction.
+     * Not read-only: opening a thread marks the friend's messages, and the
+     * notifications about them, read as a side effect, which Postgres refuses
+     * inside a read-only transaction.
      */
     fun getMessages(userId: UUID, friendId: UUID): MessagesResponse {
         requireFriendship(userId, friendId)
         // Marked read before the fetch, so the response reflects the state it just set.
         messages.markThreadRead(userId, friendId, Instant.now())
+        // Also before the fetch, and it has to be. A message and its notification are committed
+        // together, so any notification marked here has its message in the thread returned below.
+        // Marked after the fetch, one arriving in between would be read without being shown.
+        notificationService.markChatRead(userId = userId, senderId = friendId)
         val thread = messages.findThread(userId, friendId)
         return MessagesResponse(messages = thread.map { it.toResponse() })
     }

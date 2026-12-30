@@ -1,10 +1,14 @@
 package com.example.dz.server.chat
 
+import com.example.dz.server.notifications.entity.Notification
+import com.example.dz.server.notifications.entity.NotificationCategory
+import com.example.dz.server.notifications.repository.NotificationRepository
 import com.example.dz.server.users.repository.UserRepository
 import jakarta.persistence.EntityManager
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import kotlin.test.assertEquals
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
@@ -31,6 +35,9 @@ class ChatTest {
 
     @Autowired
     private lateinit var users: UserRepository
+
+    @Autowired
+    private lateinit var notifications: NotificationRepository
 
     @Autowired
     private lateinit var entityManager: EntityManager
@@ -285,6 +292,69 @@ class ChatTest {
                 // Nowhere else in the feed either: a copy would outlive an edit or a delete.
                 content { string(not(containsString("ping"))) }
             }
+    }
+
+    /** The feed as the database has it, as (title, isRead), whatever this test has loaded so far. */
+    private fun feed(userId: UUID): List<Pair<String, Boolean>> {
+        entityManager.flush()
+        entityManager.clear()
+        return notifications.findAllByUserIdOrderByCreatedAtDesc(userId).map { it.title to it.isRead }
+    }
+
+    private fun unreadIn(token: String): Int {
+        entityManager.flush()
+        entityManager.clear()
+        val body = mockMvc.get("/api/v1/notifications") { header(HttpHeaders.AUTHORIZATION, "Bearer $token") }
+            .andReturn().response.contentAsString
+        return Regex("\"isRead\":false").findAll(body).count()
+    }
+
+    @Test
+    fun `opening a chat marks that friend's chat notifications read, and nothing else`() {
+        val (aliceId, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        val (carolId, carolToken) = signUpAndGetToken("Carol")
+        befriend(aliceToken, bobToken, bobId)
+        befriend(carolToken, bobToken, bobId)
+        send(aliceToken, bobId, "one").andExpect { status { isCreated() } }
+        send(aliceToken, bobId, "two").andExpect { status { isCreated() } }
+        send(carolToken, bobId, "three").andExpect { status { isCreated() } }
+        send(bobToken, aliceId, "four").andExpect { status { isCreated() } }
+        // From Alice but not a chat, and a chat from before senders were recorded.
+        notifications.save(Notification(bobId, NotificationCategory.Friends, "About Alice", "", senderId = aliceId))
+        notifications.save(Notification(bobId, NotificationCategory.Chat, "Alice", ""))
+        // Bob's feed: two friend requests, Alice's two, Carol's one, and the two just added.
+        assertEquals(7, unreadIn(bobToken))
+        val alicesFeed = feed(aliceId)
+
+        thread(bobToken, aliceId).andExpect { status { isOk() } }
+
+        assertEquals(5, unreadIn(bobToken))
+        assertEquals(
+            listOf("New message from Alice", "New message from Alice"),
+            feed(bobId).filter { (_, isRead) -> isRead }.map { (title, _) -> title },
+        )
+        // Alice hasn't opened anything, so Bob's message is still news to her.
+        assertEquals(alicesFeed, feed(aliceId))
+
+        thread(bobToken, carolId).andExpect { status { isOk() } }
+        assertEquals(4, unreadIn(bobToken))
+    }
+
+    @Test
+    fun `a message that arrives after the thread was fetched stays unread until the next fetch`() {
+        val (aliceId, aliceToken) = signUpAndGetToken("Alice")
+        val (bobId, bobToken) = signUpAndGetToken("Bob")
+        befriend(aliceToken, bobToken, bobId)
+        fun unreadChats() = feed(bobId).count { (title, isRead) -> title == "New message from Alice" && !isRead }
+
+        send(aliceToken, bobId, "seen").andExpect { status { isCreated() } }
+        thread(bobToken, aliceId).andExpect { jsonPath("$.messages.length()") { value(1) } }
+        send(aliceToken, bobId, "not seen yet").andExpect { status { isCreated() } }
+        assertEquals(1, unreadChats())
+
+        thread(bobToken, aliceId).andExpect { jsonPath("$.messages.length()") { value(2) } }
+        assertEquals(0, unreadChats())
     }
 
     @Test
